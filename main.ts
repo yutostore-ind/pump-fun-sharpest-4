@@ -36,21 +36,21 @@ const MIN_TAPE_TRADES = 12;
 const MIN_AGE_SLOTS = 240; // skip the first minutes: bundled launches dump
 const MIN_REAL_SOL = 1; // entry: real SOL reserve band
 const MAX_REAL_SOL = 50;
-const MIN_NET_BUY_SOL = 0.4; // net SOL flowing in over the tape
-const MIN_BUYERS = 4; // distinct buying wallets over the tape
+const MIN_NET_BUY_SOL = 0.8; // net SOL flowing in over the tape
+const MIN_BUYERS = 5; // distinct buying wallets over the tape
 const MAX_BUYER_SHARE = 0.7; // largest single buyer share of buy SOL
-const MIN_PRICE_UP = 0.08; // price vs tape start
+const MIN_PRICE_UP = 0.15; // price vs tape start
 const MAX_PRICE_UP = 1.5; // already ran too far inside one window
 const NEAR_HIGH = 0.96; // price at least this share of the tape high
 const ADD_PRICE_UP = 0.12; // add only once price is this far above entry
 const ADD_NET_BUY_SOL = 0.2; // ...and inflow still positive
 
 // Exits.
-const STOP_LOSS = 0.88; // sell when mark value <= cost * this
-const TAKE_PROFIT = 1.35; // sell when mark value >= cost * this
-const TRAIL_ARM = 1.15; // trailing stop arms once peak value >= cost * this
-const TRAIL_KEEP = 0.8; // ...then sell when value <= peak * this
-const MAX_HOLD_SLOTS = 1500; // time stop, counted in slots since first buy
+const STOP_LOSS = 0.92; // sell when mark value <= cost * this
+const TAKE_PROFIT = 1.20; // sell when mark value >= cost * this
+const TRAIL_ARM = 1.10; // trailing stop arms once peak value >= cost * this
+const TRAIL_KEEP = 0.85; // ...then sell when value <= peak * this
+const MAX_HOLD_SLOTS = 800; // time stop, counted in slots since first buy
 const FADE_TRADES = 8; // fade exit: net sell SOL over the last N trades
 const FADE_NET_SELL_SOL = 0.4;
 
@@ -188,11 +188,11 @@ await runBot({
       let exit: string | null = null;
       if (c.probe) {
         exit = 'probe';
-      } else if (value <= (cost * 88n) / 100n) {
+      } else if (value <= (cost * 92n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 135n) / 100n) {
+      } else if (value >= (cost * 120n) / 100n) {
         exit = 'take-profit';
-      } else if (c.peakValue >= (cost * 115n) / 100n && value <= (c.peakValue * 80n) / 100n) {
+      } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 85n) / 100n) {
         exit = 'trailing-stop';
       } else if (heldSlots >= MAX_HOLD_SLOTS) {
         exit = 'time-stop';
@@ -224,6 +224,9 @@ await runBot({
       const realSol = Number(curve.real_quote_reserves) / 1e9;
       if (realSol < MIN_REAL_SOL || realSol > MAX_REAL_SOL) continue;
       const stats = tapeStats(c.tape, TAPE_LEN);
+      const accel = tapeStats(c.tape, TAPE_LEN / 2);
+      const older = stats.netSol - accel.netSol;
+      if (accel.netSol < older) continue; // inflow must be accelerating, not fading
       if (stats.buys < MIN_TAPE_TRADES / 2) continue;
       if (stats.buyers < MIN_BUYERS) continue;
       if (stats.maxShare > MAX_BUYER_SHARE) continue;
