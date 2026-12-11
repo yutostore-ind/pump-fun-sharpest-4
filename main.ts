@@ -50,7 +50,7 @@ const STOP_LOSS = 0.92; // sell when mark value <= cost * this
 const TAKE_PROFIT = 1.20; // sell when mark value >= cost * this
 const TRAIL_ARM = 1.10; // trailing stop arms once peak value >= cost * this
 const TRAIL_KEEP = 0.85; // ...then sell when value <= peak * this
-const MAX_HOLD_SLOTS = 1000; // time stop, counted in slots since first buy
+const MAX_HOLD_SLOTS = 2000; // time stop, counted in slots since first buy
 const FADE_TRADES = 8; // fade exit: net sell SOL over the last N trades
 const FADE_NET_SELL_SOL = 0.4;
 
@@ -192,11 +192,11 @@ await runBot({
       let exit: string | null = null;
       if (c.probe) {
         exit = 'probe';
-      } else if (value <= (cost * 90n) / 100n) {
+      } else if (value <= (cost * 92n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 130n) / 100n) {
+      } else if (value >= (cost * 1000n) / 100n) {
         exit = 'take-profit';
-      } else if (c.peakValue >= (cost * 112n) / 100n && value <= (c.peakValue * 85n) / 100n) {
+      } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 80n) / 100n) {
         exit = 'trailing-stop';
       } else if (heldSlots >= MAX_HOLD_SLOTS) {
         exit = 'time-stop';
