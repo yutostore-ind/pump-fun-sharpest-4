@@ -76,6 +76,8 @@ interface Coin {
   firstBuySlot: number | null;
   peakValue: bigint; // best mark value seen while holding
   probe: boolean; // guardrail probe position, not a momentum trade
+  highPrice: number; // highest tape price seen on this curve
+  lowAfterHigh: number; // lowest price since that high
 }
 
 const coins = new Map<Pubkey, Coin>();
@@ -89,7 +91,7 @@ let coinsTraded = 0; // distinct mints with at least one filled buy
 function coinFor(mint: Pubkey): Coin {
   let c = coins.get(mint);
   if (c === undefined) {
-    c = { mint, tape: [], createdSlot: null, decided: false, entries: 0, spentLamports: 0n, firstBuySlot: null, peakValue: 0n, probe: false };
+    c = { mint, tape: [], createdSlot: null, decided: false, entries: 0, spentLamports: 0n, firstBuySlot: null, peakValue: 0n, probe: false, highPrice: 0, lowAfterHigh: 0 };
     coins.set(mint, c);
   }
   return c;
@@ -165,6 +167,8 @@ await runBot({
         const price = Number(BigInt(e.virtual_quote_reserves)) / Math.max(1, Number(BigInt(e.virtual_token_reserves)));
         c.tape.push({ price, isBuy: e.is_buy, sol, user: e.user });
         if (c.tape.length > TAPE_LEN) c.tape.splice(0, c.tape.length - TAPE_LEN);
+        if (price > c.highPrice) { c.highPrice = price; c.lowAfterHigh = price; }
+        else if (c.lowAfterHigh === 0 || price < c.lowAfterHigh) c.lowAfterHigh = price;
       } else if (e.event === 'CompleteEvent') {
         const c = coins.get(e.mint);
         if (c !== undefined) c.decided = true; // never buy a completed curve
@@ -188,9 +192,9 @@ await runBot({
       let exit: string | null = null;
       if (c.probe) {
         exit = 'probe';
-      } else if (value <= (cost * 92n) / 100n) {
+      } else if (value <= (cost * 90n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 120n) / 100n) {
+      } else if (value >= (cost * 125n) / 100n) {
         exit = 'take-profit';
       } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 85n) / 100n) {
         exit = 'trailing-stop';
@@ -223,18 +227,18 @@ await runBot({
       if (c.createdSlot !== null && state.slot - c.createdSlot < MIN_AGE_SLOTS) continue;
       const realSol = Number(curve.real_quote_reserves) / 1e9;
       if (realSol < MIN_REAL_SOL || realSol > MAX_REAL_SOL) continue;
-      const stats = tapeStats(c.tape, TAPE_LEN);
-      const accel = tapeStats(c.tape, TAPE_LEN / 2);
-      const older = stats.netSol - accel.netSol;
-      if (accel.netSol < older) continue; // inflow must be accelerating, not fading
-      if (stats.buys < MIN_TAPE_TRADES / 2) continue;
-      if (stats.buyers < MIN_BUYERS) continue;
+      // Dip recovery: the coin dumped hard off its high (bundlers flushed out) and
+      // is now being bought again off the low. Never chase a fresh breakout.
+      const now = priceOf(state, mint);
+      if (c.highPrice <= 0 || c.lowAfterHigh <= 0) continue;
+      if (c.lowAfterHigh > c.highPrice * 0.65) continue; // dumped less than 35%
+      if (now < c.lowAfterHigh * 1.1) continue; // must be 10%+ off the low
+      if (now > c.highPrice * 0.85) continue; // too close to the old high already
+      const stats = tapeStats(c.tape, 12);
+      if (stats.buys < 3) continue;
+      if (stats.buyers < 3) continue;
       if (stats.maxShare > MAX_BUYER_SHARE) continue;
-      if (stats.netSol < MIN_NET_BUY_SOL) continue;
-      if (stats.startPrice <= 0) continue;
-      const up = priceOf(state, mint) / stats.startPrice - 1;
-      if (up < MIN_PRICE_UP || up > MAX_PRICE_UP) continue;
-      if (stats.high > 0 && priceOf(state, mint) < NEAR_HIGH * stats.high) continue;
+      if (stats.netSol < 0.3) continue;
 
       const cap = state.maxBuyLamports(mint);
       const stake = BigInt(Math.round(FIRST_BUY_SOL * 1e9));
