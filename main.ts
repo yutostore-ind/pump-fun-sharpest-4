@@ -17,30 +17,30 @@
 import { LAMPORTS_PER_SOL, runBot, type Batch, type BotState, type BuyInput, type OrderInput, type Pubkey, type SellInput } from './vendor/makefun-bot.ts';
 
 // ---- tunables (SOL units where named) ---------------------------------------
-const FIRST_BUY_SOL = 0.03; // first buy per coin
+const FIRST_BUY_SOL = 0.04; // first buy per coin
 const ADD_BUY_SOL = 0.02; // one pyramid add per coin
-const MAX_PER_COIN_SOL = 0.05; // first + add, never more
+const MAX_PER_COIN_SOL = 0.04; // no pyramid in v4: one buy per coin
 const MAX_OPEN_MAIN = 5; // mirrors hello.caps.max_open_positions
 const MAX_EXPOSURE_SOL = 0.5; // total cost across open positions
 const MIN_BUY_SOL = 0.01; // guardrail round-trip floor; never send less
 
-const PROBE_SOL = 0.02; // guardrail probe buy (round trip, sold on landing)
-const PROBE_TARGET_COINS = 28; // stop probing once this many coins traded
-const PROBE_MAX = 40; // hard cap on probe round trips
-const PROBE_EVERY_BATCHES = 400; // at most one probe buy per N batches
+const PROBE_SOL = 0.012; // guardrail probe buy (round trip, sold on landing)
+const PROBE_TARGET_COINS = 22; // stop probing once this many coins traded
+const PROBE_MAX = 24; // hard cap on probe round trips
+const PROBE_EVERY_BATCHES = 100; // at most one probe buy per N batches
 const PROBE_MIN_REAL_SOL = 3; // probe only liquid curves
 
 // Entry tape.
 const TAPE_LEN = 24; // trades kept per curve
 const MIN_TAPE_TRADES = 12;
-const MIN_AGE_SLOTS = 240; // skip the first minutes: bundled launches dump
-const MIN_REAL_SOL = 1; // entry: real SOL reserve band
-const MAX_REAL_SOL = 50;
-const MIN_NET_BUY_SOL = 0.8; // net SOL flowing in over the tape
-const MIN_BUYERS = 5; // distinct buying wallets over the tape
+const MIN_AGE_SLOTS = 500; // skip the first minutes: bundled launches dump
+const MIN_REAL_SOL = 3; // entry: real SOL reserve band
+const MAX_REAL_SOL = 40;
+const MIN_NET_BUY_SOL = 2.0; // net SOL flowing in over the tape
+const MIN_BUYERS = 6; // distinct buying wallets over the tape
 const MAX_BUYER_SHARE = 0.7; // largest single buyer share of buy SOL
-const MIN_PRICE_UP = 0.15; // price vs tape start
-const MAX_PRICE_UP = 1.5; // already ran too far inside one window
+const MIN_PRICE_UP = 0.25; // price vs tape start
+const MAX_PRICE_UP = 1.2; // already ran too far inside one window
 const NEAR_HIGH = 0.96; // price at least this share of the tape high
 const ADD_PRICE_UP = 0.12; // add only once price is this far above entry
 const ADD_NET_BUY_SOL = 0.2; // ...and inflow still positive
@@ -50,7 +50,7 @@ const STOP_LOSS = 0.92; // sell when mark value <= cost * this
 const TAKE_PROFIT = 1.20; // sell when mark value >= cost * this
 const TRAIL_ARM = 1.10; // trailing stop arms once peak value >= cost * this
 const TRAIL_KEEP = 0.85; // ...then sell when value <= peak * this
-const MAX_HOLD_SLOTS = 800; // time stop, counted in slots since first buy
+const MAX_HOLD_SLOTS = 1000; // time stop, counted in slots since first buy
 const FADE_TRADES = 8; // fade exit: net sell SOL over the last N trades
 const FADE_NET_SELL_SOL = 0.4;
 
@@ -194,9 +194,9 @@ await runBot({
         exit = 'probe';
       } else if (value <= (cost * 90n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 125n) / 100n) {
+      } else if (value >= (cost * 130n) / 100n) {
         exit = 'take-profit';
-      } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 85n) / 100n) {
+      } else if (c.peakValue >= (cost * 112n) / 100n && value <= (c.peakValue * 85n) / 100n) {
         exit = 'trailing-stop';
       } else if (heldSlots >= MAX_HOLD_SLOTS) {
         exit = 'time-stop';
@@ -227,18 +227,21 @@ await runBot({
       if (c.createdSlot !== null && state.slot - c.createdSlot < MIN_AGE_SLOTS) continue;
       const realSol = Number(curve.real_quote_reserves) / 1e9;
       if (realSol < MIN_REAL_SOL || realSol > MAX_REAL_SOL) continue;
-      // Dip recovery: the coin dumped hard off its high (bundlers flushed out) and
-      // is now being bought again off the low. Never chase a fresh breakout.
-      const now = priceOf(state, mint);
-      if (c.highPrice <= 0 || c.lowAfterHigh <= 0) continue;
-      if (c.lowAfterHigh > c.highPrice * 0.65) continue; // dumped less than 35%
-      if (now < c.lowAfterHigh * 1.1) continue; // must be 10%+ off the low
-      if (now > c.highPrice * 0.85) continue; // too close to the old high already
-      const stats = tapeStats(c.tape, 12);
-      if (stats.buys < 3) continue;
-      if (stats.buyers < 3) continue;
+      // Strict breakout: only the strongest tapes earn a buy. The dev window
+      // punishes volume: every extra trade pays ~3% in fees, so the bar is high
+      // and the stake stays small. Acceleration required, not just level.
+      const stats = tapeStats(c.tape, TAPE_LEN);
+      const accel = tapeStats(c.tape, TAPE_LEN / 2);
+      const older = stats.netSol - accel.netSol;
+      if (accel.netSol < older) continue; // inflow must be accelerating
+      if (stats.buys < 8) continue;
+      if (stats.buyers < MIN_BUYERS) continue;
       if (stats.maxShare > MAX_BUYER_SHARE) continue;
-      if (stats.netSol < 0.3) continue;
+      if (stats.netSol < MIN_NET_BUY_SOL) continue;
+      if (stats.startPrice <= 0) continue;
+      const up = priceOf(state, mint) / stats.startPrice - 1;
+      if (up < MIN_PRICE_UP || up > MAX_PRICE_UP) continue;
+      if (stats.high > 0 && priceOf(state, mint) < NEAR_HIGH * stats.high) continue;
 
       const cap = state.maxBuyLamports(mint);
       const stake = BigInt(Math.round(FIRST_BUY_SOL * 1e9));
