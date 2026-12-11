@@ -190,11 +190,11 @@ await runBot({
       const cost = pos.cost_lamports;
       const heldSlots = c.firstBuySlot === null ? 0 : state.slot - c.firstBuySlot;
 
-      // Bank half at +15%: locks in a gain before the curve can roll over.
-      if (!c.probe && !c.tookPartial && value >= (cost * 115n) / 100n) {
-        const half = pos.token_amount / 2n;
-        if (half > 0n) {
-          orders.push({ side: 'sell', mint, token_amount: half, max_slippage_bps: SELL_SLIP_BPS });
+      // Bank two-thirds at +12%: locks in a gain before the curve can roll over.
+      if (!c.probe && !c.tookPartial && value >= (cost * 112n) / 100n) {
+        const part = (pos.token_amount * 2n) / 3n;
+        if (part > 0n) {
+          orders.push({ side: 'sell', mint, token_amount: part, max_slippage_bps: SELL_SLIP_BPS });
           c.tookPartial = true;
           continue;
         }
@@ -203,9 +203,9 @@ await runBot({
       let exit: string | null = null;
       if (c.probe) {
         exit = 'probe';
-      } else if (value <= (cost * 92n) / 100n) {
+      } else if (value <= (cost * 93n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 130n) / 100n) {
+      } else if (value >= (cost * 125n) / 100n) {
         exit = 'take-profit';
       } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 80n) / 100n) {
         exit = 'trailing-stop';
