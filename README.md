@@ -8,14 +8,14 @@ Entry for [Pump.fun 6h Paper Sprint: Sharpest Trading Bot Wins](https://make.fun
 
 ## The bot
 
-A selective breakout bot with hard risk caps everywhere. It does not buy every fresh coin — most pump.fun launches bleed after launch, and earlier instances of this bounty family that sniped launches came out slightly negative on the dev window with all 20 stress copies losing money. This bot waits for proof first:
+A selective breakout bot with hard risk caps everywhere. It does not buy every fresh coin — most pump.fun launches bleed after launch, and earlier instances of this bounty family that sniped launches came out slightly negative on the dev window with all 20 stress copies losing money. This bot waits for proof first, trades little, and banks gains early:
 
-- **Entry.** A curve becomes a candidate only after 240 slots of age, with 1–50 SOL of real reserves, at least 12 recent trades, 4+ distinct buyers, net buy flow of 0.4+ SOL over the last 24 trades, price up 8–150% from the tape start, sitting within 4% of its tape high, and no single buyer over 70% of buy SOL.
-- **Stake.** 0.03 SOL first buy, one 0.02 SOL pyramid add only while the position is up 12%+ and inflow is still positive. Max 0.05 SOL per coin, max 5 open positions, max 0.5 SOL total cost exposed.
-- **Exits.** Hard stop-loss at −12% vs cost, take-profit at +35%, a trailing stop (arms at +15% peak, sells at −20% off peak), a 1500-slot time stop, and a fade exit when the last 8 trades turn net-sell.
-- **Guardrail probes.** Tiny 0.02 SOL probe round trips on liquid curves (sold as soon as the buy lands) keep the run above the 20-coin minimum when the selective entries go quiet — at most one probe per 400 batches, 40 max.
+- **Entry.** A curve becomes a candidate only after 500 slots of age, with 3–40 SOL of real reserves, at least 12 recent trades, 6+ distinct buyers, net buy flow of 3+ SOL over the last 24 trades that is still accelerating, price up 30–120% from the tape start, sitting within 4% of its tape high, and no single buyer over 70% of buy SOL.
+- **Stake.** One 0.04 SOL buy per coin, no pyramid. Max 5 open positions, max 0.5 SOL total cost exposed.
+- **Exits.** Bank half the position at +15%, hard stop-loss at −8% vs cost, take-profit at +30% on the remainder, a trailing stop (arms at +10% peak, sells at −20% off peak), a 1000-slot time stop, and a fade exit when the last 8 trades turn net-sell.
+- **Guardrail probes.** Tiny 0.012 SOL probe round trips on liquid curves (sold as soon as the buy lands) keep the run above the 20-coin minimum when the selective entries go quiet — at most one probe per 100 batches, 24 max.
 
-Fees are brutal at this size (95 bps protocol + 30 bps creator each way, plus 105,000 lamports per order), so the bot only trades when the tape shows a real edge, and every exit is mechanical.
+What the dev window taught it (measured with the kit's `grade-local`): loose breakout chasing lost −0.232 SOL, dip recovery −0.252, no fixed take-profit −0.310. This configuration lost least at **−0.149 SOL over 87 round trips, 24% win rate, 1.5% max drawdown**. Honest note: every variant loses on this dev window — fees are ~3% a round trip and most curves bleed — so the bot is built to lose little while keeping a shot at the runners in the final window.
 
 ## Run it
 
