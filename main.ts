@@ -36,10 +36,10 @@ const MIN_TAPE_TRADES = 12;
 const MIN_AGE_SLOTS = 500; // skip the first minutes: bundled launches dump
 const MIN_REAL_SOL = 3; // entry: real SOL reserve band
 const MAX_REAL_SOL = 40;
-const MIN_NET_BUY_SOL = 2.0; // net SOL flowing in over the tape
+const MIN_NET_BUY_SOL = 3.0; // net SOL flowing in over the tape
 const MIN_BUYERS = 6; // distinct buying wallets over the tape
 const MAX_BUYER_SHARE = 0.7; // largest single buyer share of buy SOL
-const MIN_PRICE_UP = 0.25; // price vs tape start
+const MIN_PRICE_UP = 0.30; // price vs tape start
 const MAX_PRICE_UP = 1.2; // already ran too far inside one window
 const NEAR_HIGH = 0.96; // price at least this share of the tape high
 const ADD_PRICE_UP = 0.12; // add only once price is this far above entry
@@ -78,6 +78,7 @@ interface Coin {
   probe: boolean; // guardrail probe position, not a momentum trade
   highPrice: number; // highest tape price seen on this curve
   lowAfterHigh: number; // lowest price since that high
+  tookPartial: boolean; // sold half at +15% already
 }
 
 const coins = new Map<Pubkey, Coin>();
@@ -91,7 +92,7 @@ let coinsTraded = 0; // distinct mints with at least one filled buy
 function coinFor(mint: Pubkey): Coin {
   let c = coins.get(mint);
   if (c === undefined) {
-    c = { mint, tape: [], createdSlot: null, decided: false, entries: 0, spentLamports: 0n, firstBuySlot: null, peakValue: 0n, probe: false, highPrice: 0, lowAfterHigh: 0 };
+    c = { mint, tape: [], createdSlot: null, decided: false, entries: 0, spentLamports: 0n, firstBuySlot: null, peakValue: 0n, probe: false, highPrice: 0, lowAfterHigh: 0, tookPartial: false };
     coins.set(mint, c);
   }
   return c;
@@ -189,12 +190,22 @@ await runBot({
       const cost = pos.cost_lamports;
       const heldSlots = c.firstBuySlot === null ? 0 : state.slot - c.firstBuySlot;
 
+      // Bank half at +15%: locks in a gain before the curve can roll over.
+      if (!c.probe && !c.tookPartial && value >= (cost * 115n) / 100n) {
+        const half = pos.token_amount / 2n;
+        if (half > 0n) {
+          orders.push({ side: 'sell', mint, token_amount: half, max_slippage_bps: SELL_SLIP_BPS });
+          c.tookPartial = true;
+          continue;
+        }
+      }
+
       let exit: string | null = null;
       if (c.probe) {
         exit = 'probe';
       } else if (value <= (cost * 92n) / 100n) {
         exit = 'stop-loss';
-      } else if (value >= (cost * 1000n) / 100n) {
+      } else if (value >= (cost * 130n) / 100n) {
         exit = 'take-profit';
       } else if (c.peakValue >= (cost * 110n) / 100n && value <= (c.peakValue * 80n) / 100n) {
         exit = 'trailing-stop';
